@@ -25,9 +25,12 @@ library(httr2)
 library(tidyverse)
 library(scales)
 library(knitr)
-library(kableExtra)
 
 options(scipen = 999)
+
+# Data snapshot used in this report; the scrape date is taken from the file name
+file_name <- "data/cruises_2026-11-18.RData"
+scrape_date <- as.Date(basename(file_name), format = "cruises_%Y-%m-%d.RData")
 
 linecolor <- c("darkorange", "cadetblue", "black")
 
@@ -49,7 +52,7 @@ Each year, thousands of cruise passengers arrive in the beautiful Spanish city o
 This analysis breaks down the patterns behind cruise arrivals using data since 2024 scraped from the official website of [Autoridad Portuaria de A Coruña](https://www.puertocoruna.com){target="_blank"}.
 
 ::: {.callout-note}
-This article was first published on `2026-04-01` and last updated on ``r Sys.Date()``.
+This article was first published on `2026-04-01` and last updated on ``r Sys.Date()``, using data collected on ``r scrape_date``.
 :::
 
 ```{r}
@@ -91,7 +94,6 @@ save(data, file = paste0("data/cruises_", today(), ".RData"))
 ```{r}
 #| label: load data
 
-file_name <- "data/cruises_2026-08-04.RData"
 load(file_name)
 ```
 
@@ -117,23 +119,38 @@ port_map <- tribble(
     ~from, ~to,
     "ARRECIFE DE LANZAROTE", "ARRECIFE",
     "BREMENHAVEN", "BREMERHAVEN",
+    "BOURDEAUX", "BURDEOS",
     "CASA BLANCA", "CASABLANCA",
     "CÁDIZ", "CADIZ",
     "CHERBOURGO", "CHERBOURG",
+    "CHERBURGO", "CHERBOURG",
+    "DOVER, ENGLAND", "DOVER",
     "DUBLÍN", "DUBLIN",
     "DUN LAOGHAIRE", "DUBLIN",
     "FUNCHAL", "MADEIRA",
     "GETXO", "BILBAO",
+    "GIJON", "GIJÓN",
+    "GIJON, ESPAÑA", "GIJÓN",
     "GUERNSEY", "ST PETER PORT",
     "HAMBURGO", "HAMBURG",
     "HAMILTON (BERM.)", "HAMILTON(BERMUDAS)",
+    "LE,HAVRE", "LE HAVRE",
+    "PARIS (LE HAVRE)", "LE HAVRE",
+    "LEIXOES, OPORTO", "LEIXOES",
+    "O PORTO", "LEIXOES",
+    "OPORTO", "LEIXOES",
+    "PORTO", "LEIXOES",
+    "PORTO (LEIXOES), PORTUGAL", "LEIXOES",
+    "LE VERDON", "LE VERDON (FR.)",
     "LEVERDON", "LE VERDON (FR.)",
     "LE VERDON (FRA.)", "LE VERDON (FR.)",
     "PAL. DE MALLORCA", "PALMA DE MALLORCA",
     "PONTADELGADA", "PONTA DELGADA",
     "PORTLAND(UK)", "PORTLAND",
+    "PORTLAND (UK)", "PORTLAND",
     "PORTSMOUTH (UK)", "PORTSMOUTH",
     "PORT MEDOC (FR)", "LE VERDON (FR.)",
+    "PRAIA DA VITORIA", "PRAIA DA VICTORIA",
     "ST. MALÓ", "ST MALÓ",
     "ST, MALÓ", "ST MALÓ",
     "ST. PETER PORT", "ST PETER PORT",
@@ -146,16 +163,31 @@ port_map <- tribble(
     "VILLAGAARCÍA", "VILLAGARCIA",
     "VILLAGARCÍA", "VILLAGARCIA",
     "ZEEBRUGGE BÉLGICA", "ZEEBRUGGE",
-    "TBC", "N/A"
+    "TBC", "N/A",
+    "UNKNOWN", "N/A"
 )
+
+# The API labels all times as UTC, but until mid-October 2024 they appear to be local time already.
+# The switch date is inferred from the data: arrivals suddenly shift 2-3 hours earlier.
+# Later times are real UTC (checked against the port website) and are converted to local time.
+utc_since <- as.Date("2024-10-24")
+
+to_local_time <- function(x, is_utc) {
+  if_else(
+    is_utc,
+    ymd_hms(x, tz = "UTC") %>% with_tz("Europe/Madrid"),
+    ymd_hms(x, tz = "UTC") %>% force_tz("Europe/Madrid")
+  )
+}
 
 data_clean <- data %>%
   # Organize date time columns
   mutate(
-    eta_dt = ymd_hms(eta, tz = "UTC"),
+    is_utc = as.Date(ymd_hms(eta, tz = "UTC")) >= utc_since,
+    eta_dt = to_local_time(eta, is_utc),
     eta_date = date(eta_dt),
     eta_time = format(eta_dt, "%H:%M:%S"),
-    etd_dt = ymd_hms(etd, tz = "UTC"),
+    etd_dt = to_local_time(etd, is_utc),
     etd_date = date(etd_dt),
     etd_time = format(etd_dt, "%H:%M:%S")
     ) %>%
@@ -175,71 +207,8 @@ data_clean <- data %>%
     puertoAnterior_clean = replace_values(puertoAnterior_clean, from = port_map$from, to = port_map$to),
     puertoPosterior_clean = replace_values(puertoPosterior_clean, from = port_map$from, to = port_map$to)
   ) %>% 
-  # Filter data to only consider data until the last full month
-  filter(eta_date < floor_date(today(), unit = "months"))
-
-# Enrich data with Country information
-get_port_country <- function(port) {
-  case_when(
-    port %in% c(
-        "ALICANTE", "ARRECIFE", "BILBAO", "CADIZ", "CEE", "GIJÓN", "ISLAS CIES", "MALAGA",
-        "PALMA DE MALLORCA", "SAN SEBASTIAN", "SANTANDER", "SEVILLA", "ST. CRUZ DE LA PALMA",
-        "TENERIFE", "VALENCIA", "VIGO", "VILLAGARCIA", "PORTOSIN (MUROS)"
-      ) ~ "Spain",
-    port %in% c(
-        "BRISTOL", "BELFAST", "DOVER", "FALMOUTH", "LIVERPOOL", "LONDON", "NEWCASTLE",
-        "PLYMOUTH", "PORTLAND", "PORTSMOUTH", "SOUTHAMPTON", "TRESCO (U.K)"
-      ) ~ "United Kingdom",
-    port %in% c(
-        "BANTRY (IRLANDA)", "DUBLIN", "GLENGARRIF (IRL)"
-      ) ~ "Ireland",
-    port %in% c(
-        "BURDEOS", "CHERBOURG", "CONCARNEAU", "HONFLEUR", "LA ROCHELE", "LE HAVRE",
-        "LE VERDON (FR.)", "NANTES", "ST. JUAN DE LUZ", "ST MALÓ"
-      ) ~ "France",
-    port %in% c(
-        "LEIXOES", "LISBOA", "MADEIRA", "PONTA DELGADA", "PORTIMAO", "PRAIA DA VICTORIA", "VELAS (AZORES)"
-      ) ~ "Portugal",      
-    port %in% c(
-        "BREMERHAVEN","HAMBURG"
-      ) ~ "Germany",
-    port %in% c(
-        "CAGLIARI"
-      ) ~ "Italy",
-    port %in% c(
-        "ROTHERDAM"
-      ) ~ "Netherlands",
-    port %in% c(
-        "CASABLANCA"
-      ) ~ "Morocco",
-    port %in% c(
-        "ZEEBRUGGE"
-      ) ~ "Belgium",
-    port %in% c(
-        "GIBRALTAR"
-      ) ~ "Gibraltar",
-    port %in% c(
-        "ST PETER PORT"
-      ) ~ "Guernsey",
-    port %in% c(
-        "PUERTO CAÑAVERAL ( FLORIDA)"
-      ) ~ "United States",
-    port %in% c(
-        "ST JOHN`S ANTIGUA"
-      ) ~ "Antigua and Barbuda",
-      port %in% c(
-        "HAMILTON(BERMUDAS)"
-      ) ~ "Bermuda"
-    )
-}
-
-# The "data_clean_enriched" dataset is not used in this file!
-data_clean_enriched <- data_clean %>%
-  mutate(
-    puertoAnterior_country = get_port_country(puertoAnterior_clean),
-    puertoPosterior_country = get_port_country(puertoPosterior_clean)
-  )
-
+  # Only keep full months before the scrape date; later arrivals were still scheduled, not confirmed
+  filter(eta_date < floor_date(scrape_date, unit = "months"))
 ```
 
 ### Analysis
@@ -267,14 +236,14 @@ labels_data <- plot_data %>%
 plot_data %>% 
   ggplot(aes(x = date_dummy, y = pax_per_day_cum, color = factor(year), group = year)) +
   geom_line(linewidth = 1.2, alpha = 0.6) +
-  geom_hline(yintercept = coruna_nuc_2025, linetype = "dashed") +
+  geom_hline(yintercept = coruna_m_2025, linetype = "dashed") +
   geom_text(
     data = labels_data,
     aes(label = paste0("Total passengers in ", year, ": ", comma(pax_per_day_cum, big.mark = ".", decimal.mark = ","))),
     hjust = 1, color = "black", size = 3) +
   geom_text(
     x = as.Date("2099-10-01"),
-    y = coruna_nuc_2025,
+    y = coruna_m_2025,
     label = paste0("Coruña Population (2025): ", comma(coruna_m_2025, big.mark = ".", decimal.mark = ",")), vjust = 1.5, color = "black", size = 3) +
   scale_x_date(date_breaks = "1 months", date_labels = "%b", expand = c(0, 0)) + # use expand to avoid that ggplot extends the x-axis until Jan
   scale_y_continuous(labels = label_number(big.mark = ".", decimal.mark = ",")) +
@@ -291,7 +260,7 @@ plot_data %>%
 
 But cruise tourism comes in waves. After a quiet winter, activity accelerates sharply from spring onwards and lasts through summer and early autumn. In the last years, the pattern has remained consistent: a concentrated surge between April and October, when the vast majority of passengers typically arrives.
 
-However, in 2026, the city enjoyed a relatively calm first half of the year. Are inflation, geopolitics or recent health incidents on cruise ships starting to reshape demand?
+However, in 2026, the city enjoyed a relatively calm first half of the year, with almost 20% fewer passengers than in the same period of 2025. Were inflation, geopolitics or health incidents on cruise ships starting to reshape demand? If so, the effect did not last: from July to October, arrivals were back slightly above the level of the previous year.
 
 ```{r}
 #| label: seasonality
@@ -352,7 +321,7 @@ data_clean %>%
 
 ```
 
-If you find yourself in the old town on a cruise day, it’s all about timing. The busiest window runs roughly from 8:00h to 17:00h. The table below shows when ships typically arrive and depart.
+If you find yourself in the old town on a cruise day, it’s all about timing. The busiest window runs roughly from 8:00h to 18:00h (local time). The table below shows when ships typically arrive and depart.
 
 ::: panel-tabset
 #### Most Frequent Arrival Times
@@ -380,7 +349,7 @@ data_clean %>%
 
 So far, we have seen how many tourists come and when. But who is actually sending all these visitors?
 
-One port stands out: Southampton. Since 2024, more than 400.000 passengers have arrived from there alone. In fact, the most frequent route links Southampton, La Coruña and Palma de Mallorca — placing the city on a major cruise corridor.
+One port stands out: Southampton. Since 2024, almost half a million passengers have arrived from there alone. In fact, the route bringing the most passengers links Southampton, La Coruña and Málaga — placing the city on a major cruise corridor.
 
 ::: panel-tabset
 #### Where do they come from?
@@ -389,10 +358,7 @@ One port stands out: Southampton. Since 2024, more than 400.000 passengers have 
 #| label: origin
 
 data_clean %>%
-  mutate(
-    puertoAnterior_clean = str_to_title(puertoAnterior_clean),
-    puertoPosterior_clean = str_to_title(puertoPosterior_clean)
-  ) %>% 
+  mutate(puertoAnterior_clean = str_to_title(puertoAnterior_clean)) %>% 
   group_by(puertoAnterior_clean) %>% 
   summarise(pax = sum(paxEstimados), n = n()) %>% 
   arrange(-pax) %>% 
@@ -410,10 +376,7 @@ data_clean %>%
 #| label: destination
 
 data_clean %>%
-  mutate(
-    puertoAnterior_clean = str_to_title(puertoAnterior_clean),
-    puertoPosterior_clean = str_to_title(puertoPosterior_clean)
-  ) %>% 
+  mutate(puertoPosterior_clean = str_to_title(puertoPosterior_clean)) %>% 
   group_by(puertoPosterior_clean) %>% 
   summarise(pax = sum(paxEstimados), n = n()) %>% 
   arrange(-pax) %>% 
@@ -452,7 +415,7 @@ Most ships dock at the city port of Trasatlanticos which is the main gateway int
 #| label: city port specification
 
 data_clean %>%
-  mutate(nombreMuelle = str_to_title(nombreMuelle)) %>% 
+  mutate(nombreMuelle = str_to_title(coalesce(nombreMuelle, "Pendiente Confirmación"))) %>% # missing berth = not confirmed
   mutate(nombreMuelle = if_else(nombreMuelle == "Pendiente Confirmación", "Pendiente Confirmación*", nombreMuelle)) %>% 
   group_by(nombreMuelle) %>%
   summarise(pax_sum = sum(paxEstimados)) %>% 
@@ -511,5 +474,5 @@ This creates both opportunity and pressure, making timing and distribution key l
 
 ### References
 
-- Data was collected from the official website of [Autoridad Portuaria de A Coruña](https://www.puertocoruna.com){target="_blank"} through a web scraping algorithm and analysed using the R programming language.
+- Data was collected from the official website of [Autoridad Portuaria de A Coruña](https://www.puertocoruna.com){target="_blank"} through a web scraping algorithm and analysed using the R programming language. Passenger numbers are estimates published by the port authority.
 - Check out my [GitHub repository](https://github.com/dani-f/Cruise-Tourism){target="_blank"} to see how the data was scraped, cleaned and analysed and how this report was compiled.
