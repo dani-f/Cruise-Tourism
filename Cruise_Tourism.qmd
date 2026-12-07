@@ -29,7 +29,7 @@ library(knitr)
 options(scipen = 999)
 
 # Data snapshot used in this report; the scrape date is taken from the file name
-file_name <- "data/cruises_2026-11-18.RData"
+file_name <- "data/cruises_2026-12-07.RData"
 scrape_date <- as.Date(basename(file_name), format = "cruises_%Y-%m-%d.RData")
 
 linecolor <- c("darkorange", "cadetblue", "black")
@@ -52,7 +52,7 @@ Each year, thousands of cruise passengers arrive in the beautiful Spanish city o
 This analysis breaks down the patterns behind cruise arrivals using data since 2024 scraped from the official website of [Autoridad Portuaria de A Coruña](https://www.puertocoruna.com){target="_blank"}.
 
 ::: {.callout-note}
-This article was first published on `2026-04-01` and last updated on ``r Sys.Date()``, using data collected on ``r scrape_date``.
+This article was first published on `2026-04-01` and last updated on `2026-12-07`, using data collected on ``r scrape_date``.
 :::
 
 ```{r}
@@ -260,7 +260,7 @@ plot_data %>%
 
 But cruise tourism comes in waves. After a quiet winter, activity accelerates sharply from spring onwards and lasts through summer and early autumn. In the last years, the pattern has remained consistent: a concentrated surge between April and October, when the vast majority of passengers typically arrives.
 
-However, in 2026, the city enjoyed a relatively calm first half of the year, with almost 20% fewer passengers than in the same period of 2025. Were inflation, geopolitics or health incidents on cruise ships starting to reshape demand? If so, the effect did not last: from July to October, arrivals were back slightly above the level of the previous year.
+However, in 2026, the city enjoyed a relatively calm first half of the year, with almost 20% fewer passengers than in the same period of 2025. Were inflation, geopolitics or health incidents on cruise ships starting to reshape demand? If so, the effect was not constant: from August to October, arrivals were back slightly above the level of the previous year. November, however, was unusually quiet, with only three ships and about 70% fewer passengers than in November 2025.
 
 ```{r}
 #| label: seasonality
@@ -286,7 +286,49 @@ data_clean %>%
   plot_style
 ```
 
-Most days pass unnoticed. But last year on September 16th and April 22nd, La Coruña experienced something very different: nearly 12.000 passengers arriving at once. In just a few hours, the city absorbed a surge of visitors equivalent to a small town.
+Most days pass unnoticed. In 2025, almost two out of three days had no cruise arrival at all. The calendar below shows every day since 2024: the darker the tile, the more passengers arrived.
+
+```{r}
+#| label: calendar heatmap
+#| fig-asp: 0.65
+
+calendar_data <- data_clean %>%
+  group_by(eta_date) %>%
+  summarise(pax_per_day = sum(paxEstimados)) %>%
+  # Add days without arrivals; they stay NA and are shown in grey
+  complete(eta_date = seq(as.Date("2024-01-01"), floor_date(scrape_date, unit = "months") - 1, by = "day")) %>%
+  mutate(
+    year = year(eta_date),
+    weekday = wday(eta_date, label = TRUE, abbr = TRUE, week_start = 1),
+    # Week of the year (column in the calendar), weeks start on Monday
+    week = (yday(eta_date) + wday(floor_date(eta_date, unit = "year"), week_start = 1) - 2) %/% 7 + 1
+  )
+
+calendar_data %>%
+  ggplot(aes(x = week, y = fct_rev(weekday), fill = pax_per_day)) +
+  geom_tile(color = "white", linewidth = 0.6) +
+  facet_wrap(~year, ncol = 1) +
+  scale_x_continuous(breaks = seq(3, by = 52 / 12, length.out = 12), labels = month.abb, expand = c(0, 0)) +
+  scale_y_discrete(breaks = c("Tue", "Thu", "Sat")) +
+  scale_fill_gradient(
+    low = "#b9dcde", high = "#0f3b3e", na.value = "grey94",
+    labels = label_number(big.mark = ".", decimal.mark = ",")
+  ) +
+  labs(
+    x = "",
+    y = "",
+    fill = "Passengers\nper day",
+    caption = "Grey: no cruise arrival"
+  ) +
+  plot_style +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x = element_text(angle = 0),
+    plot.caption = element_text(size = 12)
+  )
+```
+
+On September 16th and April 22nd, 2025, La Coruña experienced something very different: nearly 12.000 passengers arriving at once. In just a few hours, the city absorbed a surge of visitors equivalent to a small town.
 
 Here are the five busiest days since 2024.
 
@@ -408,6 +450,8 @@ data_clean %>%
     row.names = TRUE)
 ```
 :::
+
+The concentration is just as strong when we look at the companies behind the ships. Since 2024, a single cruise line, P&O Cruises, has brought 37% of all passengers. Royal Caribbean follows far behind with only 10%. And one P&O ship alone, the *Arvia*, accounts for almost one in five passengers.
 
 Most ships dock at the city port of Trasatlanticos which is the main gateway into the city. The breakdown below shows how traffic is distributed across terminals.
 
